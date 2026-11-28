@@ -1,54 +1,88 @@
-"""One word from your ex: Openingact.
+#!/usr/bin/env python3
+"""Tuliskan satu kata jawaban untuk bounty "One Word From Your Ex".
 
-The opening act — the warm-up before the real headliner. The
-relationship as a gig where you were never the star: you set the
-stage, tuned the room, got the crowd ready, and then the main act
-walked on and took the night.
+Program ini sangat kecil dengan sengaja: ia menyimpan kata jawaban,
+memeriksa panjangnya, lalu menulisnya ke berkas entry.txt tanpa
+newline di akhir. Setelah menulis, isi berkas dibaca kembali dan
+dibandingkan byte demi byte dengan kata aslinya — kalau tidak sama
+persis, program keluar dengan kesalahan.
+
+Tidak ada dependensi di luar pustaka standar Python, jadi program
+ini jalan di python3 mana pun tanpa instalasi tambahan.
+
+Kata jawaban: Openingact
 """
 
 import os
-from pathlib import Path
+import stat
+import sys
 
-WORD = "Openingact"
-SHORTEST = 1
-LONGEST = 24
+# Kata jawaban untuk bounty ini.
+ANSWER = "Openingact"
+
+# Aturan panjang dari bounty: satu kata, 1 sampai 24 karakter.
+MIN_CHARS = 1
+MAX_CHARS = 24
+
+# Nama berkas keluaran di dalam folder output.
+OUTPUT_NAME = "entry.txt"
 
 
-def _destination() -> Path:
-    """Honor MAKEFUN_OUTPUT_DIR when set, else fall back to /output."""
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    return Path(output_dir) / "entry.txt"
+def pick_output_folder() -> str:
+    """Tentukan folder output dari env, atau /output bila tidak diset."""
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    return folder
 
 
-def _check(text: str) -> str:
-    """Refuse to deliver a word that would fail the scorer's gate."""
-    if not (SHORTEST <= len(text) <= LONGEST):
-        raise SystemExit(
-            f"word is {len(text)} characters, outside {SHORTEST}-{LONGEST}"
+def guard_word(word: str) -> str:
+    """Tolak kata yang kosong, hanya spasi, atau di luar 1-24 karakter."""
+    if not isinstance(word, str):
+        raise TypeError("kata jawaban harus berupa teks")
+    if word != word.strip():
+        raise ValueError("kata jawaban tidak boleh diawali/diakhiri spasi")
+    if not word.strip():
+        raise ValueError("kata jawaban tidak boleh kosong atau hanya spasi")
+    if not (MIN_CHARS <= len(word) <= MAX_CHARS):
+        raise ValueError(
+            "panjang kata harus %d-%d karakter, dapat %d"
+            % (MIN_CHARS, MAX_CHARS, len(word))
         )
-    if not text.strip():
-        raise SystemExit("word is only whitespace")
-    return text
+    return word
 
 
-def _deliver(text: str, target: Path) -> None:
-    """Write the word as UTF-8, creating the output folder if needed."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
-    # The kit collects the output as another user, so the file must be
-    # world-readable; a 0600 default umask would make collection fail.
-    os.chmod(target, 0o644)
+def write_entry(folder: str, word: str) -> str:
+    """Tulis kata ke entry.txt sebagai UTF-8 tanpa newline di akhir."""
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, OUTPUT_NAME)
+    with open(target, "wb") as handle:
+        handle.write(word.encode("utf-8"))
+    os.chmod(target, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
+    return target
 
 
-def main() -> None:
-    word = _check(WORD)
-    target = _destination()
-    _deliver(word, target)
-    # Round-trip check: the bytes on disk must be exactly the word, so a
-    # truncated or garbled write fails the run instead of scoring a bad entry.
-    if target.read_bytes() != word.encode("utf-8"):
-        raise SystemExit("round-trip check failed: entry.txt differs from word")
+def confirm_written(target: str, word: str) -> None:
+    """Baca kembali berkas dan pastikan isinya sama persis dengan kata."""
+    with open(target, "rb") as handle:
+        payload = handle.read()
+    if payload != word.encode("utf-8"):
+        raise RuntimeError(
+            "isi entry.txt tidak sama dengan kata jawaban "
+            "(%r dibanding %r)" % (payload, word.encode("utf-8"))
+        )
+
+
+def main() -> int:
+    try:
+        word = guard_word(ANSWER)
+        folder = pick_output_folder()
+        target = write_entry(folder, word)
+        confirm_written(target, word)
+    except (OSError, TypeError, ValueError, RuntimeError) as problem:
+        print("gagal: %s" % problem, file=sys.stderr)
+        return 1
+    print("entry.txt ditulis: %r (%d byte)" % (word, len(word.encode("utf-8"))))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
